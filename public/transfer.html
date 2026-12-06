@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KW Bank - Transfer</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <main>
+    <h1 data-testid="page-title">Transfer money</h1>
+    <div id="error" class="msg error hidden" role="alert" data-testid="transfer-error"></div>
+
+    <div class="card" id="step-form">
+      <form id="transfer-form" novalidate>
+        <label for="from">From account</label>
+        <select id="from" data-testid="transfer-from"></select>
+        <label for="to">To account number</label>
+        <input id="to" inputmode="numeric" maxlength="10" placeholder="10 digit account number" data-testid="transfer-to">
+        <div class="row">
+          <div><label for="amount">Amount (INR)</label><input id="amount" inputmode="decimal" data-testid="transfer-amount"></div>
+          <div><label for="remarks">Remarks (optional)</label><input id="remarks" maxlength="50" data-testid="transfer-remarks"></div>
+        </div>
+        <p class="hint">Limits: INR 1,00,000 per transfer and INR 2,00,000 per day. Savings accounts must keep INR 1,000.</p>
+        <button class="primary" type="submit" data-testid="transfer-review">Review transfer</button>
+      </form>
+    </div>
+
+    <div class="card hidden" id="step-confirm" data-testid="transfer-confirm-panel">
+      <h2 style="margin-top:0">Confirm transfer</h2>
+      <dl class="summary">
+        <dt>From</dt><dd id="c-from" data-testid="confirm-from"></dd>
+        <dt>To</dt><dd id="c-to" data-testid="confirm-to"></dd>
+        <dt>Amount</dt><dd id="c-amount" data-testid="confirm-amount"></dd>
+        <dt>Remarks</dt><dd id="c-remarks" data-testid="confirm-remarks"></dd>
+      </dl>
+      <button class="primary" id="confirm-btn" data-testid="transfer-confirm">Confirm transfer</button>
+      <button class="secondary" id="back-btn" data-testid="transfer-back">Edit details</button>
+    </div>
+
+    <div class="card hidden" id="step-done" data-testid="transfer-success-panel">
+      <div class="msg success" data-testid="transfer-success">Transfer completed</div>
+      <dl class="summary">
+        <dt>Reference</dt><dd id="d-ref" data-testid="success-reference"></dd>
+        <dt>Amount</dt><dd id="d-amount" data-testid="success-amount"></dd>
+        <dt>New balance</dt><dd id="d-balance" data-testid="success-balance"></dd>
+      </dl>
+      <button class="secondary" id="again-btn" data-testid="transfer-another">Make another transfer</button>
+    </div>
+  </main>
+  <script src="/js/app.js"></script>
+  <script>
+    (async () => {
+      const user = await KW.initPage('transfer');
+      if (!user) return;
+      const $ = (id) => document.getElementById(id);
+      const error = $('error');
+      let accounts = [];
+      let pending = null;
+
+      try {
+        accounts = (await KW.api('/accounts')).items;
+        $('from').innerHTML = accounts.map((a) => `<option value="${KW.esc(a.id)}">${KW.esc(a.type)} ${KW.esc(a.accountNumber)} - ${KW.money(a.balance)}${a.status === 'FROZEN' ? ' (FROZEN)' : ''}</option>`).join('');
+      } catch (err) { KW.showMessage(error, 'error', err.message); }
+
+      const show = (id) => ['step-form', 'step-confirm', 'step-done'].forEach((s) => $(s).classList.toggle('hidden', s !== id));
+
+      $('transfer-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        KW.hideMessage(error);
+        const to = $('to').value.trim();
+        const amount = Number($('amount').value);
+        if (!/^\d{10}$/.test(to)) return KW.showMessage(error, 'error', 'Enter a valid 10 digit account number');
+        if (!$('amount').value.trim() || !Number.isFinite(amount) || amount <= 0) return KW.showMessage(error, 'error', 'Enter an amount greater than zero');
+        const from = accounts.find((a) => a.id === $('from').value);
+        pending = { fromAccountId: from.id, toAccountNumber: to, amount, remarks: $('remarks').value.trim() };
+        $('c-from').textContent = `${from.type} ${from.accountNumber}`;
+        $('c-to').textContent = to;
+        $('c-amount').textContent = KW.money(amount);
+        $('c-remarks').textContent = pending.remarks || '-';
+        show('step-confirm');
+      });
+
+      $('back-btn').addEventListener('click', () => show('step-form'));
+      $('again-btn').addEventListener('click', () => { $('transfer-form').reset(); show('step-form'); });
+
+      $('confirm-btn').addEventListener('click', async () => {
+        KW.hideMessage(error);
+        $('confirm-btn').disabled = true;
+        try {
+          const body = { ...pending };
+          if (!body.remarks) delete body.remarks;
+          const result = await KW.api('/transfers', { method: 'POST', body, headers: { 'Idempotency-Key': crypto.randomUUID() } });
+          $('d-ref').textContent = result.reference;
+          $('d-amount').textContent = KW.money(result.amount);
+          $('d-balance').textContent = KW.money(result.fromBalanceAfter);
+          show('step-done');
+        } catch (err) {
+          show('step-form');
+          KW.showMessage(error, 'error', err.message);
+        } finally {
+          $('confirm-btn').disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

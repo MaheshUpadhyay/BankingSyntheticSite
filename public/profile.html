@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KW Bank - Profile</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <main>
+    <h1 data-testid="page-title">My profile</h1>
+
+    <div class="card">
+      <h2 style="margin-top:0">Contact details</h2>
+      <div id="p-error" class="msg error hidden" role="alert" data-testid="profile-error"></div>
+      <div id="p-success" class="msg success hidden" data-testid="profile-success"></div>
+      <form id="profile-form" novalidate>
+        <label for="fullName">Full name</label>
+        <input id="fullName" disabled data-testid="profile-name">
+        <label for="email">Email</label>
+        <input id="email" type="email" data-testid="profile-email">
+        <label for="phone">Mobile number</label>
+        <input id="phone" inputmode="numeric" maxlength="10" data-testid="profile-phone">
+        <button class="primary" type="submit" data-testid="profile-save">Save changes</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top:0">Change password</h2>
+      <div id="w-error" class="msg error hidden" role="alert" data-testid="password-error"></div>
+      <div id="w-success" class="msg success hidden" data-testid="password-success"></div>
+      <form id="password-form" novalidate>
+        <label for="current">Current password</label>
+        <input id="current" type="password" autocomplete="current-password" data-testid="password-current">
+        <label for="next">New password</label>
+        <input id="next" type="password" autocomplete="new-password" data-testid="password-new">
+        <p class="hint">At least 8 characters with upper case, lower case, a digit and a symbol.</p>
+        <button class="primary" type="submit" data-testid="password-save">Change password</button>
+      </form>
+    </div>
+  </main>
+  <script src="/js/app.js"></script>
+  <script>
+    (async () => {
+      const user = await KW.initPage('profile');
+      if (!user) return;
+      const $ = (id) => document.getElementById(id);
+      const fill = (u) => { $('fullName').value = u.fullName; $('email').value = u.email; $('phone').value = u.phone; };
+      fill(await KW.api('/profile'));
+
+      $('profile-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        KW.hideMessage($('p-error')); KW.hideMessage($('p-success'));
+        try {
+          const u = await KW.api('/profile', { method: 'PUT', body: { email: $('email').value.trim(), phone: $('phone').value.trim() } });
+          fill(u);
+          KW.showMessage($('p-success'), 'success', 'Profile updated');
+        } catch (err) { KW.showMessage($('p-error'), 'error', err.message); }
+      });
+
+      $('password-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        KW.hideMessage($('w-error')); KW.hideMessage($('w-success'));
+        try {
+          await KW.api('/profile/change-password', { method: 'POST', body: { currentPassword: $('current').value, newPassword: $('next').value } });
+          $('password-form').reset();
+          KW.showMessage($('w-success'), 'success', 'Password changed');
+        } catch (err) { KW.showMessage($('w-error'), 'error', err.message); }
+      });
+    })();
+  </script>
+</body>
+</html>

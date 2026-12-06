@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KW Bank - Dashboard</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <main>
+    <h1 data-testid="page-title">My accounts</h1>
+    <div id="error" class="msg error hidden" role="alert" data-testid="dashboard-error"></div>
+    <div id="accounts" class="grid" data-testid="account-list"></div>
+
+    <h2 id="recent-title" data-testid="recent-title">Recent transactions</h2>
+    <div class="card">
+      <table data-testid="recent-transactions">
+        <thead><tr><th>Date</th><th>Description</th><th>Reference</th><th style="text-align:right">Amount</th><th style="text-align:right">Balance</th></tr></thead>
+        <tbody id="txn-body"></tbody>
+      </table>
+      <p><a href="/statements.html" data-testid="view-all-link">View full statement</a></p>
+    </div>
+  </main>
+  <script src="/js/app.js"></script>
+  <script>
+    (async () => {
+      const user = await KW.initPage('dashboard');
+      if (!user) return;
+      if (user.role === 'admin') { location.href = '/admin.html'; return; }
+      const error = document.getElementById('error');
+      try {
+        const { items } = await KW.api('/accounts');
+        const box = document.getElementById('accounts');
+        box.innerHTML = items.map((a) => `
+          <div class="card acct" data-testid="account-card-${KW.esc(a.accountNumber)}" data-account-id="${KW.esc(a.id)}">
+            <div><b>${KW.esc(a.type)}</b> <span class="badge ${a.status === 'ACTIVE' ? 'ok' : 'frozen'}" data-testid="account-status">${KW.esc(a.status)}</span></div>
+            <div class="num" data-testid="account-number">${KW.esc(a.accountNumber)}</div>
+            <div class="bal" data-testid="account-balance">${KW.money(a.balance)}</div>
+            <div class="hint">Minimum balance ${KW.money(a.minimumBalance)}</div>
+          </div>`).join('');
+
+        async function select(id) {
+          document.querySelectorAll('.acct').forEach((c) => c.classList.toggle('selected', c.dataset.accountId === id));
+          const acct = items.find((a) => a.id === id);
+          document.getElementById('recent-title').textContent = `Recent transactions for ${acct.accountNumber}`;
+          const page = await KW.api(`/accounts/${id}/transactions?limit=5`);
+          document.getElementById('txn-body').innerHTML = page.items.map((t) => `
+            <tr data-testid="txn-row">
+              <td>${KW.day(t.date)}</td><td>${KW.esc(t.description)}</td><td>${KW.esc(t.reference)}</td>
+              <td class="amt ${t.type === 'CREDIT' ? 'credit' : 'debit'}">${t.type === 'CREDIT' ? '+' : '-'}${KW.money(t.amount)}</td>
+              <td class="amt">${KW.money(t.balanceAfter)}</td>
+            </tr>`).join('');
+        }
+        box.addEventListener('click', (e) => {
+          const card = e.target.closest('.acct');
+          if (card) select(card.dataset.accountId);
+        });
+        if (items.length) await select(items[0].id);
+      } catch (err) {
+        KW.showMessage(error, 'error', err.message);
+      }
+    })();
+  </script>
+</body>
+</html>

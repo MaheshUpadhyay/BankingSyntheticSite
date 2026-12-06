@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KW Bank - Admin</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <main>
+    <h1 data-testid="page-title">Admin console</h1>
+    <div id="error" class="msg error hidden" role="alert" data-testid="admin-error"></div>
+    <div id="success" class="msg success hidden" data-testid="admin-success"></div>
+
+    <div class="card">
+      <h2 style="margin-top:0">Users</h2>
+      <table data-testid="users-table">
+        <thead><tr><th>User</th><th>Role</th><th>Status</th><th></th></tr></thead>
+        <tbody id="users"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top:0">Accounts</h2>
+      <table data-testid="accounts-table">
+        <thead><tr><th>Account</th><th>Type</th><th>Balance</th><th>Status</th><th></th></tr></thead>
+        <tbody id="accounts"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top:0">Audit log</h2>
+      <table data-testid="audit-table">
+        <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Outcome</th><th>Detail</th></tr></thead>
+        <tbody id="audit"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top:0">Test data</h2>
+      <p class="hint">Restores the seed users, accounts and transactions. Everyone is logged out afterwards.</p>
+      <button class="secondary" id="reset" data-testid="admin-reset">Reset sandbox data</button>
+    </div>
+  </main>
+  <script src="/js/app.js"></script>
+  <script>
+    (async () => {
+      const user = await KW.initPage('admin');
+      if (!user) return;
+      if (user.role !== 'admin') { location.href = '/dashboard.html'; return; }
+      const $ = (id) => document.getElementById(id);
+      const error = $('error'), success = $('success');
+
+      async function load() {
+        const [users, accounts, audit] = await Promise.all([KW.api('/admin/users'), KW.api('/admin/accounts'), KW.api('/admin/audit-log')]);
+        $('users').innerHTML = users.items.map((u) => `
+          <tr data-testid="user-row-${KW.esc(u.username)}"><td>${KW.esc(u.username)} (${KW.esc(u.fullName)})</td><td>${KW.esc(u.role)}</td>
+          <td data-testid="user-status">${u.locked ? 'LOCKED' : 'Active'}</td>
+          <td>${u.locked ? `<button class="secondary" data-unlock="${KW.esc(u.id)}" data-testid="unlock-${KW.esc(u.username)}" style="margin:0">Unlock</button>` : ''}</td></tr>`).join('');
+        $('accounts').innerHTML = accounts.items.map((a) => `
+          <tr data-testid="admin-account-${KW.esc(a.accountNumber)}"><td>${KW.esc(a.accountNumber)}</td><td>${KW.esc(a.type)}</td><td>${KW.money(a.balance)}</td>
+          <td data-testid="account-status">${KW.esc(a.status)}</td>
+          <td><button class="secondary" data-freeze="${KW.esc(a.id)}" data-frozen="${a.status === 'ACTIVE'}" data-testid="freeze-${KW.esc(a.accountNumber)}" style="margin:0">${a.status === 'ACTIVE' ? 'Freeze' : 'Unfreeze'}</button></td></tr>`).join('');
+        $('audit').innerHTML = audit.items.slice(0, 25).map((r) => `
+          <tr data-testid="audit-row"><td>${KW.esc(r.at.replace('T', ' ').slice(0, 19))}</td><td>${KW.esc(r.actor)}</td><td>${KW.esc(r.action)}</td><td>${KW.esc(r.outcome)}</td><td>${KW.esc(r.detail)}</td></tr>`).join('');
+      }
+
+      async function run(fn, okText) {
+        KW.hideMessage(error); KW.hideMessage(success);
+        try { await fn(); KW.showMessage(success, 'success', okText); await load(); } catch (err) { KW.showMessage(error, 'error', err.message); }
+      }
+
+      document.addEventListener('click', (e) => {
+        const unlock = e.target.closest('[data-unlock]');
+        const freeze = e.target.closest('[data-freeze]');
+        if (unlock) run(() => KW.api(`/admin/users/${unlock.dataset.unlock}/unlock`, { method: 'POST' }), 'User unlocked');
+        if (freeze) run(() => KW.api(`/admin/accounts/${freeze.dataset.freeze}/freeze`, { method: 'POST', body: { frozen: freeze.dataset.frozen === 'true' } }), 'Account updated');
+      });
+
+      $('reset').addEventListener('click', async () => {
+        KW.hideMessage(error);
+        try {
+          await KW.api('/admin/reset', { method: 'POST' });
+          sessionStorage.clear();
+          location.href = '/login.html?loggedout=1';
+        } catch (err) { KW.showMessage(error, 'error', err.message); }
+      });
+
+      try { await load(); } catch (err) { KW.showMessage(error, 'error', err.message); }
+    })();
+  </script>
+</body>
+</html>

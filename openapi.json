@@ -1,0 +1,341 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "KW Bank Sandbox API",
+    "version": "1.0.0",
+    "description": "Practice banking API with synthetic, in-memory data. Not a real bank. Money amounts are in INR rupees with at most 2 decimals. Errors always look like { error: { code, message, details? } }."
+  },
+  "servers": [{ "url": "http://localhost:3000" }],
+  "tags": [
+    { "name": "Auth" }, { "name": "Accounts" }, { "name": "Transfers" },
+    { "name": "Bills" }, { "name": "Profile" }, { "name": "Admin" }, { "name": "System" }
+  ],
+  "components": {
+    "securitySchemes": { "bearerAuth": { "type": "http", "scheme": "bearer" } },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "code": { "type": "string", "example": "INSUFFICIENT_FUNDS" },
+              "message": { "type": "string" },
+              "details": { "type": "object", "additionalProperties": true }
+            }
+          }
+        }
+      },
+      "User": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" }, "username": { "type": "string" },
+          "role": { "type": "string", "enum": ["customer", "admin"] },
+          "fullName": { "type": "string" }, "email": { "type": "string", "format": "email" },
+          "phone": { "type": "string", "pattern": "^[6-9][0-9]{9}$" }
+        }
+      },
+      "LoginRequest": {
+        "type": "object", "required": ["username", "password"],
+        "properties": { "username": { "type": "string", "example": "customer1" }, "password": { "type": "string", "example": "Pass@1234" } }
+      },
+      "LoginResponse": {
+        "type": "object",
+        "properties": {
+          "token": { "type": "string" }, "tokenType": { "type": "string", "example": "Bearer" },
+          "expiresIn": { "type": "integer", "description": "Seconds" },
+          "expiresAt": { "type": "string", "format": "date-time" },
+          "user": { "$ref": "#/components/schemas/User" }
+        }
+      },
+      "Account": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" }, "accountNumber": { "type": "string", "pattern": "^[0-9]{10}$" },
+          "maskedNumber": { "type": "string" }, "type": { "type": "string", "enum": ["SAVINGS", "CURRENT"] },
+          "balance": { "type": "number" }, "minimumBalance": { "type": "number" },
+          "currency": { "type": "string", "enum": ["INR"] }, "status": { "type": "string", "enum": ["ACTIVE", "FROZEN"] }
+        }
+      },
+      "Transaction": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" }, "accountId": { "type": "string" }, "date": { "type": "string", "format": "date-time" },
+          "type": { "type": "string", "enum": ["CREDIT", "DEBIT"] },
+          "category": { "type": "string", "enum": ["TRANSFER", "BILL_PAYMENT", "SALARY", "ATM", "INTEREST", "OTHER"] },
+          "amount": { "type": "number" }, "balanceAfter": { "type": "number" },
+          "description": { "type": "string" }, "reference": { "type": "string" }
+        }
+      },
+      "TransactionPage": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Transaction" } },
+          "page": { "type": "integer" }, "limit": { "type": "integer" },
+          "total": { "type": "integer" }, "totalPages": { "type": "integer" }
+        }
+      },
+      "TransferRequest": {
+        "type": "object", "required": ["fromAccountId", "toAccountNumber", "amount"],
+        "properties": {
+          "fromAccountId": { "type": "string", "example": "a1" },
+          "toAccountNumber": { "type": "string", "pattern": "^[0-9]{10}$", "example": "5002000001" },
+          "amount": { "type": "number", "minimum": 0.01, "maximum": 100000, "example": 1500.5 },
+          "remarks": { "type": "string", "maxLength": 50, "pattern": "^[\\w\\s.,\\-]*$" }
+        }
+      },
+      "Transfer": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" }, "reference": { "type": "string" }, "status": { "type": "string", "enum": ["COMPLETED"] },
+          "fromAccountId": { "type": "string" }, "toAccountNumber": { "type": "string" },
+          "amount": { "type": "number" }, "currency": { "type": "string" }, "remarks": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" }, "fromBalanceAfter": { "type": "number" }
+        }
+      },
+      "Biller": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "enum": ["ELEC", "MOBILE", "WATER", "BROADBAND"] }, "name": { "type": "string" },
+          "category": { "type": "string" }, "consumerNumberPattern": { "type": "string" }, "consumerNumberHint": { "type": "string" }
+        }
+      },
+      "BillPaymentRequest": {
+        "type": "object", "required": ["accountId", "billerId", "consumerNumber", "amount"],
+        "properties": {
+          "accountId": { "type": "string", "example": "a1" }, "billerId": { "type": "string", "example": "ELEC" },
+          "consumerNumber": { "type": "string", "example": "1234567890" },
+          "amount": { "type": "number", "minimum": 0.01, "maximum": 50000, "example": 850 }
+        }
+      },
+      "BillPayment": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" }, "reference": { "type": "string" }, "status": { "type": "string", "enum": ["PAID"] },
+          "accountId": { "type": "string" }, "billerId": { "type": "string" }, "billerName": { "type": "string" },
+          "consumerNumber": { "type": "string" }, "amount": { "type": "number" },
+          "createdAt": { "type": "string", "format": "date-time" }, "accountBalanceAfter": { "type": "number" }
+        }
+      },
+      "ProfileUpdate": {
+        "type": "object", "required": ["email", "phone"],
+        "properties": { "email": { "type": "string", "format": "email" }, "phone": { "type": "string", "pattern": "^[6-9][0-9]{9}$" } }
+      },
+      "ChangePassword": {
+        "type": "object", "required": ["currentPassword", "newPassword"],
+        "properties": {
+          "currentPassword": { "type": "string" },
+          "newPassword": { "type": "string", "description": "8+ chars, upper, lower, digit and symbol" }
+        }
+      }
+    },
+    "responses": {
+      "Unauthorized": { "description": "Missing, invalid, expired or logged-out token (AUTH_REQUIRED, INVALID_TOKEN, TOKEN_EXPIRED)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "Forbidden": { "description": "Not your resource or wrong role (NOT_ACCOUNT_OWNER, FORBIDDEN)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "NotFound": { "description": "Resource not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "BadRequest": { "description": "Validation error (VALIDATION_ERROR, INVALID_AMOUNT, ...)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "Unprocessable": { "description": "Business rule rejected the request (INSUFFICIENT_FUNDS, ACCOUNT_FROZEN, PER_TRANSFER_LIMIT_EXCEEDED, DAILY_LIMIT_EXCEEDED, ...)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+    }
+  },
+  "security": [{ "bearerAuth": [] }],
+  "paths": {
+    "/api/health": {
+      "get": { "tags": ["System"], "summary": "Health check", "security": [], "responses": { "200": { "description": "Service is up" } } }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": ["Auth"], "summary": "Log in and get a bearer token", "security": [],
+        "description": "Seed users: customer1 / Pass@1234, customer2 / Pass@1234, admin / Admin@1234. After 5 wrong passwords the user is locked (423) until an admin unlocks it.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginRequest" } } } },
+        "responses": {
+          "200": { "description": "Logged in", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "description": "INVALID_CREDENTIALS", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "423": { "description": "ACCOUNT_LOCKED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": { "tags": ["Auth"], "summary": "Log out (token stops working)", "responses": { "204": { "description": "Logged out" }, "401": { "$ref": "#/components/responses/Unauthorized" } } }
+    },
+    "/api/auth/me": {
+      "get": { "tags": ["Auth"], "summary": "Current user and session expiry", "responses": { "200": { "description": "OK" }, "401": { "$ref": "#/components/responses/Unauthorized" } } }
+    },
+    "/api/accounts": {
+      "get": {
+        "tags": ["Accounts"], "summary": "List my accounts",
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object", "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } } } } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/accounts/{id}": {
+      "get": {
+        "tags": ["Accounts"], "summary": "Get one of my accounts",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Account" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/accounts/{id}/transactions": {
+      "get": {
+        "tags": ["Accounts"], "summary": "Transaction history (newest first, paged)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "default": 1 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 } },
+          { "name": "type", "in": "query", "schema": { "type": "string", "enum": ["CREDIT", "DEBIT"] } },
+          { "name": "category", "in": "query", "schema": { "type": "string", "enum": ["TRANSFER", "BILL_PAYMENT", "SALARY", "ATM", "INTEREST", "OTHER"] } },
+          { "name": "from", "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "to", "in": "query", "schema": { "type": "string", "format": "date" } }
+        ],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TransactionPage" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/accounts/{id}/statement": {
+      "get": {
+        "tags": ["Accounts"], "summary": "Monthly CSV statement",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "month", "in": "query", "required": true, "schema": { "type": "string", "pattern": "^\\d{4}-(0[1-9]|1[0-2])$", "example": "2026-11" } }
+        ],
+        "responses": {
+          "200": { "description": "CSV file", "content": { "text/csv": { "schema": { "type": "string" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/transfers": {
+      "post": {
+        "tags": ["Transfers"], "summary": "Transfer money to any account number in the sandbox",
+        "description": "Rules: max INR 100000 per transfer, INR 200000 per day per source account, savings must keep INR 1000 minimum balance, frozen accounts cannot send or receive. Send an Idempotency-Key header to make retries safe: a repeat returns 200 with Idempotent-Replay: true; the same key with a different body returns 409.",
+        "parameters": [{ "name": "Idempotency-Key", "in": "header", "required": false, "schema": { "type": "string" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TransferRequest" } } } },
+        "responses": {
+          "201": { "description": "Transfer completed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Transfer" } } } },
+          "200": { "description": "Idempotent replay of an earlier transfer", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Transfer" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "description": "IDEMPOTENCY_KEY_REUSED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "$ref": "#/components/responses/Unprocessable" }
+        }
+      },
+      "get": {
+        "tags": ["Transfers"], "summary": "My transfers",
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object", "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/Transfer" } } } } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/transfers/{id}": {
+      "get": {
+        "tags": ["Transfers"], "summary": "Get one transfer",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Transfer" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/bills/billers": {
+      "get": {
+        "tags": ["Bills"], "summary": "List billers and their consumer number formats",
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object", "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/Biller" } } } } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/bills/payments": {
+      "post": {
+        "tags": ["Bills"], "summary": "Pay a bill (max INR 50000)",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BillPaymentRequest" } } } },
+        "responses": {
+          "201": { "description": "Paid", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BillPayment" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "$ref": "#/components/responses/Unprocessable" }
+        }
+      },
+      "get": {
+        "tags": ["Bills"], "summary": "My bill payments",
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object", "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/BillPayment" } } } } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/profile": {
+      "get": { "tags": ["Profile"], "summary": "My profile", "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/User" } } } }, "401": { "$ref": "#/components/responses/Unauthorized" } } },
+      "put": {
+        "tags": ["Profile"], "summary": "Update email and phone",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProfileUpdate" } } } },
+        "responses": { "200": { "description": "Updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/User" } } } }, "400": { "$ref": "#/components/responses/BadRequest" }, "401": { "$ref": "#/components/responses/Unauthorized" } }
+      }
+    },
+    "/api/profile/change-password": {
+      "post": {
+        "tags": ["Profile"], "summary": "Change password",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ChangePassword" } } } },
+        "responses": { "204": { "description": "Changed" }, "400": { "$ref": "#/components/responses/BadRequest" }, "401": { "$ref": "#/components/responses/Unauthorized" } }
+      }
+    },
+    "/api/admin/users": {
+      "get": { "tags": ["Admin"], "summary": "List users (admin only)", "responses": { "200": { "description": "OK" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" } } }
+    },
+    "/api/admin/users/{id}/unlock": {
+      "post": {
+        "tags": ["Admin"], "summary": "Unlock a locked user (admin only)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Unlocked" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" } }
+      }
+    },
+    "/api/admin/accounts": {
+      "get": { "tags": ["Admin"], "summary": "List all accounts (admin only)", "responses": { "200": { "description": "OK" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" } } }
+    },
+    "/api/admin/accounts/{id}/freeze": {
+      "post": {
+        "tags": ["Admin"], "summary": "Freeze or unfreeze an account (admin only)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["frozen"], "properties": { "frozen": { "type": "boolean" } } } } } },
+        "responses": { "200": { "description": "Updated" }, "400": { "$ref": "#/components/responses/BadRequest" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" } }
+      }
+    },
+    "/api/admin/audit-log": {
+      "get": {
+        "tags": ["Admin"], "summary": "Audit log, newest first (admin only)",
+        "parameters": [
+          { "name": "actor", "in": "query", "schema": { "type": "string" } },
+          { "name": "action", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "OK" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" } }
+      }
+    },
+    "/api/admin/reset": {
+      "post": { "tags": ["Admin"], "summary": "Restore seed data (admin only). Run before each test suite.", "responses": { "200": { "description": "Reset" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" } } }
+    }
+  }
+}

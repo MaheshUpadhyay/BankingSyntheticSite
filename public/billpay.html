@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KW Bank - Pay Bills</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <main>
+    <h1 data-testid="page-title">Pay bills</h1>
+    <div id="error" class="msg error hidden" role="alert" data-testid="bill-error"></div>
+    <div id="success" class="msg success hidden" data-testid="bill-success"></div>
+
+    <div class="card">
+      <form id="bill-form" novalidate>
+        <label for="account">Pay from</label>
+        <select id="account" data-testid="bill-account"></select>
+        <label for="biller">Biller</label>
+        <select id="biller" data-testid="bill-biller"></select>
+        <label for="consumer">Consumer number</label>
+        <input id="consumer" data-testid="bill-consumer">
+        <p class="hint" id="consumer-hint" data-testid="bill-consumer-hint"></p>
+        <label for="amount">Amount (INR)</label>
+        <input id="amount" inputmode="decimal" data-testid="bill-amount">
+        <button class="primary" type="submit" data-testid="bill-submit">Pay bill</button>
+      </form>
+    </div>
+
+    <h2>Recent bill payments</h2>
+    <div class="card">
+      <table data-testid="bill-history">
+        <thead><tr><th>Date</th><th>Biller</th><th>Consumer no.</th><th>Reference</th><th style="text-align:right">Amount</th></tr></thead>
+        <tbody id="history"></tbody>
+      </table>
+    </div>
+  </main>
+  <script src="/js/app.js"></script>
+  <script>
+    (async () => {
+      const user = await KW.initPage('billpay');
+      if (!user) return;
+      const $ = (id) => document.getElementById(id);
+      const error = $('error'), success = $('success');
+      let billers = [];
+
+      async function loadHistory() {
+        const { items } = await KW.api('/bills/payments');
+        $('history').innerHTML = items.slice(0, 10).map((p) => `
+          <tr data-testid="bill-row"><td>${KW.day(p.createdAt)}</td><td>${KW.esc(p.billerName)}</td><td>${KW.esc(p.consumerNumber)}</td>
+          <td>${KW.esc(p.reference)}</td><td class="amt">${KW.money(p.amount)}</td></tr>`).join('') || '<tr><td colspan="5" class="hint">No payments yet</td></tr>';
+      }
+      const hint = () => { const b = billers.find((x) => x.id === $('biller').value); $('consumer-hint').textContent = b ? b.consumerNumberHint : ''; };
+
+      try {
+        const accounts = (await KW.api('/accounts')).items;
+        billers = (await KW.api('/bills/billers')).items;
+        $('account').innerHTML = accounts.map((a) => `<option value="${KW.esc(a.id)}">${KW.esc(a.type)} ${KW.esc(a.accountNumber)} - ${KW.money(a.balance)}</option>`).join('');
+        $('biller').innerHTML = billers.map((b) => `<option value="${KW.esc(b.id)}">${KW.esc(b.name)} (${KW.esc(b.category)})</option>`).join('');
+        hint();
+        await loadHistory();
+      } catch (err) { KW.showMessage(error, 'error', err.message); }
+
+      $('biller').addEventListener('change', hint);
+
+      $('bill-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        KW.hideMessage(error); KW.hideMessage(success);
+        const amount = Number($('amount').value);
+        if (!$('amount').value.trim() || !Number.isFinite(amount) || amount <= 0) return KW.showMessage(error, 'error', 'Enter an amount greater than zero');
+        try {
+          const r = await KW.api('/bills/payments', { method: 'POST', body: { accountId: $('account').value, billerId: $('biller').value, consumerNumber: $('consumer').value.trim(), amount } });
+          KW.showMessage(success, 'success', `Bill paid. Reference ${r.reference}. New balance ${KW.money(r.accountBalanceAfter)}`);
+          $('bill-form').reset(); hint();
+          await loadHistory();
+        } catch (err) { KW.showMessage(error, 'error', err.message); }
+      });
+    })();
+  </script>
+</body>
+</html>

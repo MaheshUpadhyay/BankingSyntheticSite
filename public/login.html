@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KW Bank - Log in</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="sandbox-banner" data-testid="sandbox-banner">Practice sandbox: synthetic data only. This is not a real bank.</div>
+  <div class="login-wrap">
+    <div class="brand">KW Bank</div>
+    <div class="sub">Net banking login</div>
+    <div class="card">
+      <div id="notice" class="msg info hidden" data-testid="login-notice"></div>
+      <div id="error" class="msg error hidden" role="alert" data-testid="login-error"></div>
+      <form id="login-form" novalidate>
+        <label for="username">User name</label>
+        <input id="username" name="username" autocomplete="username" data-testid="login-username">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" data-testid="login-password">
+        <button class="primary" type="submit" id="login-btn" data-testid="login-submit" style="width:100%">Log in</button>
+      </form>
+    </div>
+    <p class="hint" data-testid="demo-credentials">Demo users: customer1 / Pass@1234, customer2 / Pass@1234, admin / Admin@1234. API docs: <a href="/api/docs/openapi.json">openapi.json</a></p>
+  </div>
+  <script src="/js/app.js"></script>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const notice = document.getElementById('notice');
+    if (params.get('expired')) KW.showMessage(notice, 'info', 'Your session expired. Please log in again.');
+    if (params.get('loggedout')) KW.showMessage(notice, 'info', 'You have been logged out.');
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const error = document.getElementById('error');
+      KW.hideMessage(error);
+      const btn = document.getElementById('login-btn');
+      btn.disabled = true;
+      try {
+        const data = await KW.api('/auth/login', {
+          method: 'POST',
+          body: { username: document.getElementById('username').value, password: document.getElementById('password').value },
+        });
+        sessionStorage.setItem('token', data.token);
+        location.href = data.user.role === 'admin' ? '/admin.html' : '/dashboard.html';
+      } catch (err) {
+        KW.showMessage(error, 'error', err.message);
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

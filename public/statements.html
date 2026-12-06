@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KW Bank - Statements</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <main>
+    <h1 data-testid="page-title">Account statements</h1>
+    <div id="error" class="msg error hidden" role="alert" data-testid="statement-error"></div>
+
+    <div class="card">
+      <div class="row">
+        <div><label for="account">Account</label><select id="account" data-testid="stmt-account"></select></div>
+        <div><label for="type">Type</label>
+          <select id="type" data-testid="stmt-type"><option value="">All</option><option value="CREDIT">Credit</option><option value="DEBIT">Debit</option></select></div>
+        <div><label for="from">From</label><input id="from" type="date" data-testid="stmt-from"></div>
+        <div><label for="to">To</label><input id="to" type="date" data-testid="stmt-to"></div>
+      </div>
+      <button class="primary" id="apply" data-testid="stmt-apply">Apply filters</button>
+      <button class="secondary" id="reset-filters" data-testid="stmt-clear">Clear</button>
+    </div>
+
+    <div class="card">
+      <table data-testid="statement-table">
+        <thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Reference</th><th style="text-align:right">Amount</th><th style="text-align:right">Balance</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="pager">
+        <span id="count" data-testid="stmt-count"></span>
+        <button id="prev" data-testid="stmt-prev">Previous</button>
+        <span id="page-label" data-testid="stmt-page"></span>
+        <button id="next" data-testid="stmt-next">Next</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top:0">Download monthly statement (CSV)</h2>
+      <div class="row">
+        <div><label for="month">Month</label><input id="month" type="month" data-testid="stmt-month"></div>
+        <div><button class="primary" id="download" data-testid="stmt-download">Download CSV</button></div>
+      </div>
+    </div>
+  </main>
+  <script src="/js/app.js"></script>
+  <script>
+    (async () => {
+      const user = await KW.initPage('statements');
+      if (!user) return;
+      const $ = (id) => document.getElementById(id);
+      const error = $('error');
+      let page = 1, totalPages = 1;
+      $('month').value = new Date().toISOString().slice(0, 7);
+
+      async function load() {
+        KW.hideMessage(error);
+        const q = new URLSearchParams({ page, limit: 8 });
+        if ($('type').value) q.set('type', $('type').value);
+        if ($('from').value) q.set('from', $('from').value);
+        if ($('to').value) q.set('to', $('to').value);
+        try {
+          const r = await KW.api(`/accounts/${$('account').value}/transactions?${q}`);
+          totalPages = r.totalPages;
+          $('rows').innerHTML = r.items.map((t) => `
+            <tr data-testid="stmt-row"><td>${KW.day(t.date)}</td><td>${KW.esc(t.description)}</td><td>${KW.esc(t.category)}</td><td>${KW.esc(t.reference)}</td>
+            <td class="amt ${t.type === 'CREDIT' ? 'credit' : 'debit'}">${t.type === 'CREDIT' ? '+' : '-'}${KW.money(t.amount)}</td><td class="amt">${KW.money(t.balanceAfter)}</td></tr>`).join('')
+            || '<tr><td colspan="6" class="hint" data-testid="stmt-empty">No transactions match these filters</td></tr>';
+          $('count').textContent = `${r.total} transactions`;
+          $('page-label').textContent = `Page ${r.page} of ${r.totalPages}`;
+          $('prev').disabled = r.page <= 1;
+          $('next').disabled = r.page >= r.totalPages;
+        } catch (err) { KW.showMessage(error, 'error', err.message); }
+      }
+
+      try {
+        const accounts = (await KW.api('/accounts')).items;
+        $('account').innerHTML = accounts.map((a) => `<option value="${KW.esc(a.id)}">${KW.esc(a.type)} ${KW.esc(a.accountNumber)}</option>`).join('');
+        await load();
+      } catch (err) { KW.showMessage(error, 'error', err.message); }
+
+      $('account').addEventListener('change', () => { page = 1; load(); });
+      $('apply').addEventListener('click', () => { page = 1; load(); });
+      $('reset-filters').addEventListener('click', () => { $('type').value = ''; $('from').value = ''; $('to').value = ''; page = 1; load(); });
+      $('prev').addEventListener('click', () => { if (page > 1) { page -= 1; load(); } });
+      $('next').addEventListener('click', () => { if (page < totalPages) { page += 1; load(); } });
+
+      $('download').addEventListener('click', async () => {
+        KW.hideMessage(error);
+        try {
+          const res = await KW.api(`/accounts/${$('account').value}/statement?month=${$('month').value}`, { raw: true });
+          if (!res.ok) { const d = await res.json(); throw new Error(d.error?.message || 'Download failed'); }
+          const blob = await res.blob();
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = `statement-${$('month').value}.csv`;
+          a.click();
+          URL.revokeObjectURL(a.href);
+        } catch (err) { KW.showMessage(error, 'error', err.message); }
+      });
+    })();
+  </script>
+</body>
+</html>
